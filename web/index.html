@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autonomous Systems Lab</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Header -->
+        <header id="header">
+            <div class="header-left">
+                <h1>AUTONOMOUS SYSTEMS LAB</h1>
+                <span class="subtitle">Real-time C++ Simulation &middot; Control Algorithms &middot; Systems Engineering</span>
+            </div>
+            <div class="header-right">
+                <a href="https://github.com/varshinivijay/autonomous-systems-lab" target="_blank" class="gh-link">
+                    <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+                    Source Code
+                </a>
+            </div>
+        </header>
+
+        <!-- Navigation tabs -->
+        <nav id="tabs">
+            <button class="tab active" data-tab="race">Racing Simulator</button>
+            <button class="tab" data-tab="systems">Systems Architecture</button>
+            <button class="tab" data-tab="benchmark">Benchmark</button>
+        </nav>
+
+        <!-- Racing Simulator Tab -->
+        <section id="tab-race" class="tab-content active">
+            <div class="race-layout">
+                <!-- Left: Controls -->
+                <div class="controls-panel">
+                    <h2>Configuration</h2>
+
+                    <div class="control-group">
+                        <label>Algorithm</label>
+                        <div class="algo-buttons" id="algo-select">
+                            <button class="algo-btn active" data-algo="0">PID</button>
+                            <button class="algo-btn" data-algo="1">Pure Pursuit</button>
+                            <button class="algo-btn" data-algo="2">Stanley</button>
+                            <button class="algo-btn" data-algo="3">MPC</button>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label>Track</label>
+                        <div class="algo-buttons" id="track-select">
+                            <button class="algo-btn active" data-track="0">Oval</button>
+                            <button class="algo-btn" data-track="1">Circuit</button>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label>Target Speed: <span id="speed-val">8.0</span> m/s</label>
+                        <input type="range" id="speed-slider" min="2" max="15" step="0.5" value="8">
+                    </div>
+
+                    <div class="control-group">
+                        <label>Sensor Noise: <span id="noise-val">0.0</span></label>
+                        <input type="range" id="noise-slider" min="0" max="2" step="0.1" value="0">
+                    </div>
+
+                    <div class="control-group actions">
+                        <button id="btn-start" class="btn-primary">START</button>
+                        <button id="btn-reset" class="btn-secondary">RESET</button>
+                    </div>
+
+                    <!-- Telemetry -->
+                    <div class="telemetry">
+                        <h3>LIVE TELEMETRY</h3>
+                        <div class="telem-grid">
+                            <div class="telem-item">
+                                <span class="telem-label">VELOCITY</span>
+                                <span class="telem-value" id="telem-velocity">0.00</span>
+                                <span class="telem-unit">m/s</span>
+                            </div>
+                            <div class="telem-item">
+                                <span class="telem-label">LAP TIME</span>
+                                <span class="telem-value" id="telem-laptime">0.00</span>
+                                <span class="telem-unit">s</span>
+                            </div>
+                            <div class="telem-item">
+                                <span class="telem-label">CTRL LATENCY</span>
+                                <span class="telem-value" id="telem-latency">0.0</span>
+                                <span class="telem-unit">&mu;s</span>
+                            </div>
+                            <div class="telem-item">
+                                <span class="telem-label">CROSS-TRACK ERR</span>
+                                <span class="telem-value" id="telem-cte">0.00</span>
+                                <span class="telem-unit">m</span>
+                            </div>
+                            <div class="telem-item">
+                                <span class="telem-label">STEERING</span>
+                                <span class="telem-value" id="telem-steering">0.00</span>
+                                <span class="telem-unit">rad</span>
+                            </div>
+                            <div class="telem-item">
+                                <span class="telem-label">THROTTLE</span>
+                                <span class="telem-value" id="telem-throttle">0.00</span>
+                                <span class="telem-unit"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Canvas -->
+                <div class="canvas-panel">
+                    <canvas id="race-canvas" width="900" height="600"></canvas>
+                    <div class="canvas-legend">
+                        <span class="legend-item"><span class="dot dot-track"></span> Track</span>
+                        <span class="legend-item"><span class="dot dot-car"></span> Vehicle</span>
+                        <span class="legend-item"><span class="dot dot-trail"></span> Trail</span>
+                        <span class="legend-item"><span class="dot dot-waypoint"></span> Waypoints</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Systems Architecture Tab -->
+        <section id="tab-systems" class="tab-content">
+            <div class="systems-layout">
+                <div class="sys-diagram">
+                    <h2>Linux Process Architecture</h2>
+                    <div class="process-tree">
+                        <div class="process root" id="proc-kernel">
+                            <div class="proc-header">
+                                <span class="proc-name">Linux Kernel</span>
+                                <span class="proc-pid">PID 0</span>
+                            </div>
+                            <div class="proc-stats">
+                                <span>Scheduler: CFS</span>
+                                <span>Threads managed: <span id="kernel-threads">6</span></span>
+                            </div>
+                        </div>
+                        <div class="proc-children">
+                            <div class="process" id="proc-sensor" data-detail="sensor">
+                                <div class="proc-header">
+                                    <span class="proc-name">sensor_proc</span>
+                                    <span class="proc-pid">PID 1001</span>
+                                </div>
+                                <div class="proc-stats">
+                                    <span>CPU: <span class="cpu-val">12%</span></span>
+                                    <span>MEM: <span class="mem-val">2.1 MB</span></span>
+                                    <span class="proc-state running">RUNNING</span>
+                                </div>
+                                <div class="proc-threads">
+                                    <div class="thread">lidar_reader [T1]</div>
+                                    <div class="thread">camera_reader [T2]</div>
+                                </div>
+                            </div>
+                            <div class="process" id="proc-perception" data-detail="perception">
+                                <div class="proc-header">
+                                    <span class="proc-name">perception_proc</span>
+                                    <span class="proc-pid">PID 1002</span>
+                                </div>
+                                <div class="proc-stats">
+                                    <span>CPU: <span class="cpu-val">34%</span></span>
+                                    <span>MEM: <span class="mem-val">8.4 MB</span></span>
+                                    <span class="proc-state running">RUNNING</span>
+                                </div>
+                                <div class="proc-threads">
+                                    <div class="thread">obj_detect [T1]</div>
+                                    <div class="thread">lane_detect [T2]</div>
+                                </div>
+                            </div>
+                            <div class="process" id="proc-planning" data-detail="planning">
+                                <div class="proc-header">
+                                    <span class="proc-name">planning_proc</span>
+                                    <span class="proc-pid">PID 1003</span>
+                                </div>
+                                <div class="proc-stats">
+                                    <span>CPU: <span class="cpu-val">22%</span></span>
+                                    <span>MEM: <span class="mem-val">4.2 MB</span></span>
+                                    <span class="proc-state running">RUNNING</span>
+                                </div>
+                                <div class="proc-threads">
+                                    <div class="thread">trajectory_opt [T1]</div>
+                                </div>
+                            </div>
+                            <div class="process" id="proc-control" data-detail="control">
+                                <div class="proc-header">
+                                    <span class="proc-name">control_proc</span>
+                                    <span class="proc-pid">PID 1004</span>
+                                </div>
+                                <div class="proc-stats">
+                                    <span>CPU: <span class="cpu-val">8%</span></span>
+                                    <span>MEM: <span class="mem-val">1.8 MB</span></span>
+                                    <span class="proc-state running">RUNNING</span>
+                                </div>
+                                <div class="proc-threads">
+                                    <div class="thread">controller [T1]</div>
+                                    <div class="thread">motor_cmd [T2]</div>
+                                </div>
+                            </div>
+                            <div class="process" id="proc-telemetry" data-detail="telemetry">
+                                <div class="proc-header">
+                                    <span class="proc-name">telemetry_proc</span>
+                                    <span class="proc-pid">PID 1005</span>
+                                </div>
+                                <div class="proc-stats">
+                                    <span>CPU: <span class="cpu-val">3%</span></span>
+                                    <span>MEM: <span class="mem-val">1.2 MB</span></span>
+                                    <span class="proc-state running">RUNNING</span>
+                                </div>
+                                <div class="proc-threads">
+                                    <div class="thread">web_dashboard [T1]</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="sys-detail" id="sys-detail">
+                    <h3>Process Detail</h3>
+                    <p class="detail-hint">Click a process to inspect its internals</p>
+                    <div id="detail-content" class="hidden">
+                        <div class="detail-section">
+                            <h4 id="detail-title">sensor_proc</h4>
+                            <pre id="detail-code"></pre>
+                        </div>
+                        <div class="detail-section">
+                            <h4>IPC Channels</h4>
+                            <div id="detail-ipc"></div>
+                        </div>
+                        <div class="detail-section">
+                            <h4>Memory Map</h4>
+                            <div id="detail-memory"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pipeline latency diagram -->
+            <div class="pipeline-section">
+                <h2>Sensor-to-Actuator Pipeline</h2>
+                <div class="pipeline">
+                    <div class="pipeline-stage" id="stage-sensor">
+                        <div class="stage-label">Sensor Read</div>
+                        <div class="stage-time">0.8 ms</div>
+                        <div class="stage-bar"><div class="bar-fill" style="width: 16%"></div></div>
+                    </div>
+                    <div class="pipeline-arrow">&rarr;</div>
+                    <div class="pipeline-stage" id="stage-perception">
+                        <div class="stage-label">Perception</div>
+                        <div class="stage-time">2.1 ms</div>
+                        <div class="stage-bar"><div class="bar-fill" style="width: 42%"></div></div>
+                    </div>
+                    <div class="pipeline-arrow">&rarr;</div>
+                    <div class="pipeline-stage" id="stage-planning">
+                        <div class="stage-label">Planning</div>
+                        <div class="stage-time">1.4 ms</div>
+                        <div class="stage-bar"><div class="bar-fill" style="width: 28%"></div></div>
+                    </div>
+                    <div class="pipeline-arrow">&rarr;</div>
+                    <div class="pipeline-stage" id="stage-control">
+                        <div class="stage-label">Control</div>
+                        <div class="stage-time">0.5 ms</div>
+                        <div class="stage-bar"><div class="bar-fill" style="width: 10%"></div></div>
+                    </div>
+                    <div class="pipeline-arrow">&rarr;</div>
+                    <div class="pipeline-stage" id="stage-actuator">
+                        <div class="stage-label">Actuator</div>
+                        <div class="stage-time">0.2 ms</div>
+                        <div class="stage-bar"><div class="bar-fill" style="width: 4%"></div></div>
+                    </div>
+                </div>
+                <div class="pipeline-total">
+                    Total Latency: <span id="pipeline-total-ms">5.0</span> ms &middot;
+                    Loop Rate: <span id="pipeline-rate">200</span> Hz
+                </div>
+            </div>
+        </section>
+
+        <!-- Benchmark Tab -->
+        <section id="tab-benchmark" class="tab-content">
+            <div class="benchmark-layout">
+                <h2>Algorithm Performance Comparison</h2>
+                <p class="bench-desc">Run all four algorithms on the same track and compare their performance characteristics.</p>
+                <div class="bench-controls">
+                    <div class="algo-buttons" id="bench-track-select">
+                        <button class="algo-btn active" data-track="0">Oval Track</button>
+                        <button class="algo-btn" data-track="1">Circuit Track</button>
+                    </div>
+                    <button id="btn-benchmark" class="btn-primary">RUN BENCHMARK</button>
+                </div>
+
+                <div id="bench-results" class="bench-results hidden">
+                    <table class="bench-table">
+                        <thead>
+                            <tr>
+                                <th>Algorithm</th>
+                                <th>Lap Time</th>
+                                <th>Avg Speed</th>
+                                <th>Max CTE</th>
+                                <th>Avg Ctrl Latency</th>
+                                <th>Smoothness</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bench-tbody">
+                        </tbody>
+                    </table>
+
+                    <div class="bench-charts">
+                        <div class="bench-chart">
+                            <h3>Lap Time Comparison</h3>
+                            <canvas id="chart-laptime" width="400" height="200"></canvas>
+                        </div>
+                        <div class="bench-chart">
+                            <h3>Speed Profile</h3>
+                            <canvas id="chart-speed" width="400" height="200"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="bench-progress" class="hidden">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="bench-progress-fill"></div>
+                    </div>
+                    <span id="bench-progress-text">Running PID...</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer>
+            <div class="footer-content">
+                <span>Built with C++17 &middot; WebAssembly &middot; Canvas API</span>
+                <span>Autonomous Systems Lab &copy; 2024</span>
+            </div>
+        </footer>
+    </div>
+
+    <script src="sim.js"></script>
+    <script src="renderer.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
