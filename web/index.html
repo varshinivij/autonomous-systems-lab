@@ -27,6 +27,7 @@
             <button class="tab active" data-tab="race">Racing Simulator</button>
             <button class="tab" data-tab="systems">Systems Architecture</button>
             <button class="tab" data-tab="benchmark">Benchmark</button>
+            <button class="tab" data-tab="about">About</button>
         </nav>
 
         <!-- Racing Simulator Tab -->
@@ -320,6 +321,134 @@
                         <div class="progress-fill" id="bench-progress-fill"></div>
                     </div>
                     <span id="bench-progress-text">Running PID...</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- About Tab -->
+        <section id="tab-about" class="tab-content">
+            <div class="about-layout">
+                <div class="about-hero">
+                    <h2>How It Works</h2>
+                    <p class="about-intro">This is a from-scratch autonomous driving simulator. The core simulation engine is written in C++17 using a bicycle kinematic model. Four different control algorithms compete to navigate the same track &mdash; each with fundamentally different approaches to the same problem.</p>
+                </div>
+
+                <div class="about-grid">
+                    <!-- Vehicle Model -->
+                    <div class="about-card">
+                        <div class="about-card-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 17h14M5 17a2 2 0 01-2-2V9a2 2 0 012-2h14a2 2 0 012 2v6a2 2 0 01-2 2M5 17l-1 3m15-3l1 3M9 7V4m6 3V4"/></svg>
+                        </div>
+                        <h3>Bicycle Model</h3>
+                        <p>The vehicle uses a <strong>kinematic bicycle model</strong> &mdash; the standard model for autonomous vehicle research. It captures the relationship between steering angle, velocity, and turning radius using a single-track approximation of a four-wheeled vehicle.</p>
+                        <pre class="about-code">// Bicycle model update (vehicle.cpp)
+beta = atan2(tan(steer) * 0.5, 1.0);
+pos.x += speed * cos(heading + beta) * dt;
+pos.y += speed * sin(heading + beta) * dt;
+heading += (speed / WHEELBASE) * sin(beta) * 2.0 * dt;</pre>
+                    </div>
+
+                    <!-- PID -->
+                    <div class="about-card">
+                        <div class="about-card-icon algo-color-pid">P</div>
+                        <h3>PID Controller</h3>
+                        <p>The simplest approach. Two independent PID loops: one corrects <strong>steering</strong> (using heading error + cross-track error), one manages <strong>speed</strong>. Fast computation but no lookahead &mdash; it reacts to the current error only.</p>
+                        <div class="about-metric">
+                            <span class="metric-label">Computation</span>
+                            <span class="metric-val fast">&lt; 1 &mu;s</span>
+                        </div>
+                        <div class="about-metric">
+                            <span class="metric-label">Lookahead</span>
+                            <span class="metric-val">None (reactive)</span>
+                        </div>
+                    </div>
+
+                    <!-- Pure Pursuit -->
+                    <div class="about-card">
+                        <div class="about-card-icon algo-color-pp">PP</div>
+                        <h3>Pure Pursuit</h3>
+                        <p>A <strong>geometric</strong> path follower. Picks a lookahead point on the track and computes the circular arc needed to reach it. The curvature of that arc becomes the steering command. Slows down proportionally to curvature.</p>
+                        <div class="about-metric">
+                            <span class="metric-label">Lookahead</span>
+                            <span class="metric-val">12 m ahead</span>
+                        </div>
+                        <div class="about-metric">
+                            <span class="metric-label">Key equation</span>
+                            <span class="metric-val">&kappa; = 2y / L<sub>d</sub>&sup2;</span>
+                        </div>
+                    </div>
+
+                    <!-- Stanley -->
+                    <div class="about-card">
+                        <div class="about-card-icon algo-color-st">S</div>
+                        <h3>Stanley Controller</h3>
+                        <p>Developed by Stanford's DARPA Grand Challenge team. Combines <strong>heading error correction</strong> with a cross-track error term that uses an arctangent to smoothly correct lateral offset. The speed-dependent denominator prevents overcorrection at high speeds.</p>
+                        <div class="about-metric">
+                            <span class="metric-label">Key equation</span>
+                            <span class="metric-val">&delta; = &psi;<sub>e</sub> + atan(k&middot;e / v)</span>
+                        </div>
+                    </div>
+
+                    <!-- MPC -->
+                    <div class="about-card highlight">
+                        <div class="about-card-icon algo-color-mpc">MPC</div>
+                        <h3>Model Predictive Control</h3>
+                        <p>The most sophisticated controller. At each timestep, MPC <strong>simulates the vehicle forward</strong> across a 15-step horizon for many candidate steering/throttle combinations. It evaluates each trajectory against a cost function (track error, heading, speed, smoothness) and picks the best one.</p>
+                        <div class="about-metric">
+                            <span class="metric-label">Horizon</span>
+                            <span class="metric-val">15 steps (1.5s)</span>
+                        </div>
+                        <div class="about-metric">
+                            <span class="metric-label">Candidates evaluated</span>
+                            <span class="metric-val">15 &times; 4 = 60 per step</span>
+                        </div>
+                        <div class="about-metric">
+                            <span class="metric-label">Computation</span>
+                            <span class="metric-val warn">~500 &mu;s (500x PID)</span>
+                        </div>
+                        <p class="about-note">This is the core tradeoff in real-time systems: MPC produces better trajectories but costs orders of magnitude more compute. On an SoC, this is exactly the kind of workload that benefits from hardware acceleration.</p>
+                    </div>
+
+                    <!-- Track Generation -->
+                    <div class="about-card">
+                        <div class="about-card-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 3c-3 4-3 8 0 12s3 8 0 12"/></svg>
+                        </div>
+                        <h3>Track Generation</h3>
+                        <p>Tracks are generated using <strong>Catmull-Rom spline interpolation</strong> over control points. This produces C1-continuous curves (continuous first derivative) &mdash; meaning the vehicle never encounters sudden direction changes, just like a real racetrack.</p>
+                    </div>
+
+                    <!-- Systems -->
+                    <div class="about-card">
+                        <div class="about-card-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+                        </div>
+                        <h3>Systems Architecture</h3>
+                        <p>The Systems tab shows how a real autonomous vehicle software stack would be structured on Linux: separate processes for sensing, perception, planning, and control, communicating via <strong>POSIX shared memory</strong> and synchronized with mutexes. The control process runs at <strong>SCHED_FIFO priority 95</strong> with <code>mlockall()</code> to prevent page faults in the real-time loop.</p>
+                    </div>
+                </div>
+
+                <!-- Tech stack -->
+                <div class="about-stack">
+                    <h3>Built With</h3>
+                    <div class="stack-items">
+                        <div class="stack-item">
+                            <span class="stack-name">C++17</span>
+                            <span class="stack-desc">Simulation engine, vehicle dynamics, all controllers</span>
+                        </div>
+                        <div class="stack-item">
+                            <span class="stack-name">WebAssembly</span>
+                            <span class="stack-desc">Emscripten bindings to run C++ natively in the browser</span>
+                        </div>
+                        <div class="stack-item">
+                            <span class="stack-name">Canvas API</span>
+                            <span class="stack-desc">60fps rendering with glow effects, particles, curb stripes</span>
+                        </div>
+                        <div class="stack-item">
+                            <span class="stack-name">Zero frameworks</span>
+                            <span class="stack-desc">No React, no Three.js, no charting libs. Vanilla everything.</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
