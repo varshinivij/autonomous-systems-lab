@@ -1,0 +1,27 @@
+# Build
+build/
+sim/build/
+web/node_modules/
+web/dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# WASM build artifacts
+sim/out/
+*.wasm
+*.js.mem
+
+# Compiled
+*.o
+*.a
+*.so
+*.dylib
