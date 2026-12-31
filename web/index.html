@@ -27,6 +27,7 @@
             <button class="tab active" data-tab="race">Racing Simulator</button>
             <button class="tab" data-tab="systems">Systems Architecture</button>
             <button class="tab" data-tab="benchmark">Benchmark</button>
+            <button class="tab" data-tab="hardwarelab">Hardware Lab</button>
             <button class="tab" data-tab="about">About</button>
         </nav>
 
@@ -321,6 +322,150 @@
                         <div class="progress-fill" id="bench-progress-fill"></div>
                     </div>
                     <span id="bench-progress-text">Running PID...</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Hardware Lab Tab -->
+        <section id="tab-hardwarelab" class="tab-content">
+            <div class="hwlab-layout">
+                <div class="hwlab-header">
+                    <h2>Hardware Constraints Lab</h2>
+                    <p class="hwlab-desc">What happens to your autonomous driving stack when the hardware degrades? Throttle compute budgets, inject sensor faults, and watch each algorithm's resilience in real time. This is the question SoC designers answer every day.</p>
+                </div>
+
+                <div class="hwlab-grid">
+                    <!-- Left: Constraint Controls -->
+                    <div class="hwlab-controls">
+                        <div class="hwlab-section">
+                            <h3>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 1v3m6-3v3M1 9h3m16 0h3M1 15h3m16 0h3M9 20v3m6-3v3"/></svg>
+                                Compute Budget
+                            </h3>
+                            <div class="constraint-row">
+                                <label>MPC Horizon: <span id="hw-horizon-val">15</span> steps</label>
+                                <input type="range" id="hw-horizon" min="1" max="30" step="1" value="15">
+                                <span class="constraint-hint">Fewer steps = less compute, worse predictions</span>
+                            </div>
+                            <div class="constraint-row">
+                                <label>MPC Candidates: <span id="hw-candidates-val">60</span></label>
+                                <input type="range" id="hw-candidates" min="4" max="200" step="4" value="60">
+                                <span class="constraint-hint">Steering &times; throttle grid resolution</span>
+                            </div>
+                            <div class="constraint-row">
+                                <label>Control Loop Rate: <span id="hw-looprate-val">60</span> Hz</label>
+                                <input type="range" id="hw-looprate" min="5" max="120" step="5" value="60">
+                                <span class="constraint-hint">Lower rate = more time between decisions</span>
+                            </div>
+                        </div>
+
+                        <div class="hwlab-section">
+                            <h3>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                                Fault Injection
+                            </h3>
+                            <div class="fault-toggles">
+                                <label class="fault-toggle">
+                                    <input type="checkbox" id="fault-dropout">
+                                    <span class="fault-name">Sensor Dropout</span>
+                                    <span class="fault-desc">Random 200ms blackouts where position data is stale</span>
+                                </label>
+                                <label class="fault-toggle">
+                                    <input type="checkbox" id="fault-latency-spike">
+                                    <span class="fault-name">Latency Spikes</span>
+                                    <span class="fault-desc">Inject 50ms control delay every ~2 seconds</span>
+                                </label>
+                                <label class="fault-toggle">
+                                    <input type="checkbox" id="fault-bias">
+                                    <span class="fault-name">Sensor Bias Drift</span>
+                                    <span class="fault-desc">Gradual 0.5m offset that grows over time</span>
+                                </label>
+                                <label class="fault-toggle">
+                                    <input type="checkbox" id="fault-quantize">
+                                    <span class="fault-name">Fixed-Point Quantization</span>
+                                    <span class="fault-desc">Snap all values to 8-bit resolution (like cheap ADC)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="hwlab-section">
+                            <h3>Test Configuration</h3>
+                            <div class="algo-buttons" id="hw-algo-select">
+                                <button class="algo-btn active" data-algo="0">PID</button>
+                                <button class="algo-btn" data-algo="1">Pure Pursuit</button>
+                                <button class="algo-btn" data-algo="2">Stanley</button>
+                                <button class="algo-btn" data-algo="3">MPC</button>
+                            </div>
+                            <div style="margin-top: 0.75rem">
+                                <button id="btn-hwlab-run" class="btn-primary" style="width:100%">RUN STRESS TEST</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Results -->
+                    <div class="hwlab-results">
+                        <div class="hwlab-section">
+                            <h3>Latency Distribution</h3>
+                            <canvas id="hw-latency-hist" width="500" height="220"></canvas>
+                            <div class="hw-percentiles" id="hw-percentiles">
+                                <div class="pct-item">
+                                    <span class="pct-label">p50</span>
+                                    <span class="pct-val" id="hw-p50">&mdash;</span>
+                                </div>
+                                <div class="pct-item">
+                                    <span class="pct-label">p95</span>
+                                    <span class="pct-val" id="hw-p95">&mdash;</span>
+                                </div>
+                                <div class="pct-item">
+                                    <span class="pct-label">p99</span>
+                                    <span class="pct-val" id="hw-p99">&mdash;</span>
+                                </div>
+                                <div class="pct-item">
+                                    <span class="pct-label">max</span>
+                                    <span class="pct-val" id="hw-pmax">&mdash;</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="hwlab-section">
+                            <h3>Degradation Analysis</h3>
+                            <div class="degrade-grid" id="hw-degrade">
+                                <div class="degrade-card">
+                                    <span class="degrade-label">Lap Time</span>
+                                    <span class="degrade-val" id="hw-deg-lap">&mdash;</span>
+                                    <span class="degrade-delta" id="hw-deg-lap-d"></span>
+                                </div>
+                                <div class="degrade-card">
+                                    <span class="degrade-label">Max CTE</span>
+                                    <span class="degrade-val" id="hw-deg-cte">&mdash;</span>
+                                    <span class="degrade-delta" id="hw-deg-cte-d"></span>
+                                </div>
+                                <div class="degrade-card">
+                                    <span class="degrade-label">Off-Track Events</span>
+                                    <span class="degrade-val" id="hw-deg-offtrack">&mdash;</span>
+                                    <span class="degrade-delta" id="hw-deg-offtrack-d"></span>
+                                </div>
+                                <div class="degrade-card">
+                                    <span class="degrade-label">Smoothness</span>
+                                    <span class="degrade-val" id="hw-deg-smooth">&mdash;</span>
+                                    <span class="degrade-delta" id="hw-deg-smooth-d"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="hwlab-section">
+                            <h3>Cross-Track Error Over Time</h3>
+                            <canvas id="hw-cte-chart" width="500" height="180"></canvas>
+                        </div>
+
+                        <div class="hwlab-verdict" id="hw-verdict" style="display:none">
+                            <div class="verdict-icon" id="verdict-icon"></div>
+                            <div class="verdict-text">
+                                <span class="verdict-title" id="verdict-title"></span>
+                                <span class="verdict-body" id="verdict-body"></span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>

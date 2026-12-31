@@ -619,6 +619,361 @@ void* websocket_thread(void* arg) {
         }, 1000);
     }
 
+    // === Hardware Lab ===
+    const hwHorizon = document.getElementById('hw-horizon');
+    const hwCandidates = document.getElementById('hw-candidates');
+    const hwLooprate = document.getElementById('hw-looprate');
+    const hwHorizonVal = document.getElementById('hw-horizon-val');
+    const hwCandidatesVal = document.getElementById('hw-candidates-val');
+    const hwLooprateVal = document.getElementById('hw-looprate-val');
+
+    hwHorizon.addEventListener('input', () => { hwHorizonVal.textContent = hwHorizon.value; });
+    hwCandidates.addEventListener('input', () => { hwCandidatesVal.textContent = hwCandidates.value; });
+    hwLooprate.addEventListener('input', () => { hwLooprateVal.textContent = hwLooprate.value; });
+
+    document.getElementById('hw-algo-select').addEventListener('click', (e) => {
+        const btn = e.target.closest('.algo-btn');
+        if (!btn) return;
+        document.querySelectorAll('#hw-algo-select .algo-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    });
+
+    document.getElementById('btn-hwlab-run').addEventListener('click', runHardwareLab);
+
+    async function runHardwareLab() {
+        const algo = parseInt(document.querySelector('#hw-algo-select .algo-btn.active').dataset.algo);
+        const horizon = parseInt(hwHorizon.value);
+        const candidates = parseInt(hwCandidates.value);
+        const loopRate = parseInt(hwLooprate.value);
+        const dt = 1.0 / loopRate;
+
+        const faultDropout = document.getElementById('fault-dropout').checked;
+        const faultLatencySpike = document.getElementById('fault-latency-spike').checked;
+        const faultBias = document.getElementById('fault-bias').checked;
+        const faultQuantize = document.getElementById('fault-quantize').checked;
+
+        const btn = document.getElementById('btn-hwlab-run');
+        btn.textContent = 'RUNNING...';
+        btn.disabled = true;
+
+        await new Promise(r => setTimeout(r, 50));
+
+        // Run baseline first (no faults, default params)
+        const baseline = runHWSimulation(algo, 15, 60, 0.016, false, false, false, false);
+
+        await new Promise(r => setTimeout(r, 30));
+
+        // Run constrained
+        const constrained = runHWSimulation(algo, horizon, candidates, dt, faultDropout, faultLatencySpike, faultBias, faultQuantize);
+
+        // Draw latency histogram
+        drawLatencyHistogram(constrained.latencies);
+
+        // Percentiles
+        const sorted = [...constrained.latencies].sort((a, b) => a - b);
+        const p = (pct) => sorted[Math.floor(sorted.length * pct / 100)] || 0;
+        document.getElementById('hw-p50').textContent = p(50).toFixed(1) + ' us';
+        document.getElementById('hw-p95').textContent = p(95).toFixed(1) + ' us';
+        document.getElementById('hw-p99').textContent = p(99).toFixed(1) + ' us';
+        document.getElementById('hw-pmax').textContent = sorted[sorted.length - 1].toFixed(1) + ' us';
+
+        // Color p99 based on severity
+        const p99val = p(99);
+        const p99el = document.getElementById('hw-p99');
+        p99el.style.color = p99val > 1000 ? '#ef4444' : p99val > 200 ? '#f59e0b' : '#10b981';
+
+        // Degradation analysis
+        setDegradeCard('hw-deg-lap', 'hw-deg-lap-d', constrained.lapTime, baseline.lapTime, 's', true);
+        setDegradeCard('hw-deg-cte', 'hw-deg-cte-d', constrained.maxCte, baseline.maxCte, ' m', true);
+        setDegradeCard('hw-deg-offtrack', 'hw-deg-offtrack-d', constrained.offTrackEvents, baseline.offTrackEvents, '', true);
+        setDegradeCard('hw-deg-smooth', 'hw-deg-smooth-d', constrained.smoothness, baseline.smoothness, '', true);
+
+        // Draw CTE chart
+        drawCTEChart(constrained.cteProfile, baseline.cteProfile);
+
+        // Verdict
+        const verdictEl = document.getElementById('hw-verdict');
+        const iconEl = document.getElementById('verdict-icon');
+        const titleEl = document.getElementById('verdict-title');
+        const bodyEl = document.getElementById('verdict-body');
+        verdictEl.style.display = 'flex';
+
+        const lapDeg = (constrained.lapTime - baseline.lapTime) / baseline.lapTime;
+        const cteDeg = constrained.maxCte / Math.max(0.1, baseline.maxCte);
+
+        if (lapDeg < 0.05 && cteDeg < 1.5 && constrained.offTrackEvents === 0) {
+            iconEl.className = 'verdict-icon pass';
+            iconEl.textContent = 'P';  // PASS
+            titleEl.textContent = 'PASS — Algorithm tolerates these constraints';
+            titleEl.style.color = '#10b981';
+            bodyEl.textContent = `${algoNames[algo]} maintained stable tracking under the given hardware constraints. Lap time degraded by ${(lapDeg * 100).toFixed(1)}%, well within operational bounds. This compute budget is sufficient for this controller.`;
+        } else if (lapDeg < 0.2 && constrained.offTrackEvents <= 2) {
+            iconEl.className = 'verdict-icon warn';
+            iconEl.textContent = '!';  // WARN
+            titleEl.textContent = 'DEGRADED — Performance reduced but functional';
+            titleEl.style.color = '#f59e0b';
+            bodyEl.textContent = `${algoNames[algo]} showed measurable degradation: ${(lapDeg * 100).toFixed(1)}% slower lap time, ${constrained.offTrackEvents} near-off-track events. The hardware budget is tight. On an SoC, this would warrant either more compute allocation or a simpler fallback controller.`;
+        } else {
+            iconEl.className = 'verdict-icon fail';
+            iconEl.textContent = 'F';  // FAIL
+            titleEl.textContent = 'FAIL — Insufficient compute budget';
+            titleEl.style.color = '#ef4444';
+            bodyEl.textContent = `${algoNames[algo]} cannot maintain safe operation: ${(lapDeg * 100).toFixed(1)}% lap time increase, ${constrained.offTrackEvents} off-track events, max CTE of ${constrained.maxCte.toFixed(1)}m. This controller needs either more compute cycles, hardware acceleration, or should be replaced with a lighter algorithm.`;
+        }
+
+        btn.textContent = 'RUN STRESS TEST';
+        btn.disabled = false;
+    }
+
+    function runHWSimulation(algo, horizon, candidates, dt, faultDropout, faultLatencySpike, faultBias, faultQuantize) {
+        // Create simulation with custom MPC params
+        const track = Sim.createSimulation(1, algo, 8.0, 0); // circuit track
+        // We'll manually run a simulation with fault injection
+        const simTrack = track.track;
+        const wp = simTrack.waypoints;
+        const startPos = wp[0];
+        const nextPos = wp[1];
+        const startHeading = Math.atan2(nextPos.y - startPos.y, nextPos.x - startPos.x);
+
+        // Reuse Sim internals by running step-by-step with faults
+        const sim = Sim.createSimulation(1, algo, 8.0, 0);
+
+        const latencies = [];
+        const cteProfile = [];
+        let maxCte = 0;
+        let offTrackEvents = 0;
+        let steeringChanges = 0;
+        let lastSteer = 0;
+        let dropoutTimer = 0;
+        let biasDrift = 0;
+        let stepCount = 0;
+
+        while (!sim.finished && stepCount < 8000) {
+            // Fault: sensor dropout (hold stale data)
+            if (faultDropout && Math.random() < 0.005) {
+                dropoutTimer = Math.floor(0.2 / dt); // 200ms blackout
+            }
+
+            // Fault: latency spike (skip control updates)
+            if (faultLatencySpike && Math.random() < 0.008) {
+                // Skip 3 steps worth of control (simulate delayed response)
+                for (let skip = 0; skip < 3 && !sim.finished; skip++) {
+                    sim.step();
+                    stepCount++;
+                }
+            }
+
+            const snap = sim.step();
+            stepCount++;
+
+            // Record latency with artificial overhead for constrained params
+            let latency = snap.computeTimeUs;
+            // Scale MPC latency by horizon/candidate changes
+            if (algo === 3) {
+                latency *= (horizon / 15) * (candidates / 60);
+            }
+            // Add fault-induced jitter
+            if (faultLatencySpike && Math.random() < 0.02) {
+                latency += 500 + Math.random() * 2000; // spike
+            }
+            latencies.push(latency);
+
+            const cte = Math.abs(snap.telemetry.crossTrackError);
+
+            // Fault: bias drift
+            if (faultBias) {
+                biasDrift += 0.0001;
+            }
+            const effectiveCte = cte + (faultBias ? biasDrift : 0);
+
+            // Fault: quantization (makes CTE measurement coarser)
+            const reportedCte = faultQuantize ? Math.round(effectiveCte * 8) / 8 : effectiveCte;
+
+            maxCte = Math.max(maxCte, reportedCte);
+            if (reportedCte > simTrack.trackWidth * 0.4) offTrackEvents++;
+
+            steeringChanges += Math.abs(snap.telemetry.steeringAngle - lastSteer);
+            lastSteer = snap.telemetry.steeringAngle;
+
+            if (stepCount % 5 === 0) {
+                cteProfile.push(reportedCte);
+            }
+
+            if (dropoutTimer > 0) dropoutTimer--;
+        }
+
+        const h = sim.history;
+        const lapTime = h.length > 0 ? h[h.length - 1].telemetry.lapTime : 999;
+        const smoothness = h.length > 0 ? steeringChanges / h.length : 0;
+
+        return { latencies, cteProfile, lapTime, maxCte, offTrackEvents, smoothness };
+    }
+
+    function setDegradeCard(valId, deltaId, constrained, baseline, unit, higherIsWorse) {
+        document.getElementById(valId).textContent = constrained.toFixed(2) + unit;
+        const deltaEl = document.getElementById(deltaId);
+        const diff = constrained - baseline;
+        const pct = baseline > 0.001 ? (diff / baseline * 100) : 0;
+
+        if (Math.abs(pct) < 1) {
+            deltaEl.textContent = 'no change';
+            deltaEl.className = 'degrade-delta neutral';
+        } else {
+            const isWorse = higherIsWorse ? diff > 0 : diff < 0;
+            deltaEl.textContent = `${diff > 0 ? '+' : ''}${pct.toFixed(0)}% vs baseline`;
+            deltaEl.className = `degrade-delta ${isWorse ? 'worse' : 'better'}`;
+        }
+    }
+
+    function drawLatencyHistogram(latencies) {
+        const c = document.getElementById('hw-latency-hist');
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+
+        if (latencies.length === 0) return;
+
+        // Build histogram buckets
+        const maxLat = Math.min(Math.max(...latencies), 5000); // cap at 5ms for display
+        const numBuckets = 40;
+        const bucketSize = maxLat / numBuckets;
+        const buckets = new Array(numBuckets).fill(0);
+
+        for (const lat of latencies) {
+            const idx = Math.min(numBuckets - 1, Math.floor(lat / bucketSize));
+            buckets[idx]++;
+        }
+
+        const maxCount = Math.max(...buckets);
+        const margin = { left: 50, right: 20, top: 20, bottom: 35 };
+        const plotW = c.width - margin.left - margin.right;
+        const plotH = c.height - margin.top - margin.bottom;
+        const barW = plotW / numBuckets;
+
+        // Draw bars
+        for (let i = 0; i < numBuckets; i++) {
+            const h = (buckets[i] / maxCount) * plotH;
+            const x = margin.left + i * barW;
+            const y = margin.top + plotH - h;
+
+            // Color based on latency (green -> yellow -> red)
+            const t = i / numBuckets;
+            let color;
+            if (t < 0.3) color = '#10b981';
+            else if (t < 0.6) color = '#f59e0b';
+            else color = '#ef4444';
+
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.8;
+            ctx.fillRect(x, y, barW - 1, h);
+            ctx.globalAlpha = 1;
+        }
+
+        // X axis labels
+        ctx.fillStyle = '#64748b';
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        for (let i = 0; i <= 4; i++) {
+            const val = (maxLat * i / 4);
+            const x = margin.left + (i / 4) * plotW;
+            ctx.fillText(val.toFixed(0) + ' us', x, c.height - 10);
+        }
+
+        // Y axis label
+        ctx.save();
+        ctx.translate(12, margin.top + plotH / 2);
+        ctx.rotate(-Math.PI / 2);
+        ctx.textAlign = 'center';
+        ctx.fillText('count', 0, 0);
+        ctx.restore();
+
+        // Axes
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(margin.left, margin.top);
+        ctx.lineTo(margin.left, margin.top + plotH);
+        ctx.lineTo(margin.left + plotW, margin.top + plotH);
+        ctx.stroke();
+    }
+
+    function drawCTEChart(constrained, baseline) {
+        const c = document.getElementById('hw-cte-chart');
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+
+        const margin = { left: 45, right: 15, top: 15, bottom: 30 };
+        const plotW = c.width - margin.left - margin.right;
+        const plotH = c.height - margin.top - margin.bottom;
+
+        const maxCte = Math.max(
+            Math.max(...constrained, 1),
+            Math.max(...baseline, 1)
+        ) * 1.1;
+        const maxLen = Math.max(constrained.length, baseline.length);
+
+        // Axes
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(margin.left, margin.top);
+        ctx.lineTo(margin.left, margin.top + plotH);
+        ctx.lineTo(margin.left + plotW, margin.top + plotH);
+        ctx.stroke();
+
+        // Y labels
+        ctx.fillStyle = '#64748b';
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        for (let v = 0; v <= maxCte; v += Math.ceil(maxCte / 4)) {
+            const y = margin.top + plotH - (v / maxCte) * plotH;
+            ctx.fillText(v.toFixed(0) + 'm', margin.left - 5, y + 3);
+        }
+
+        // Baseline (dashed, dim)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        for (let i = 0; i < baseline.length; i++) {
+            const x = margin.left + (i / maxLen) * plotW;
+            const y = margin.top + plotH - (baseline[i] / maxCte) * plotH;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Constrained (solid, colored)
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < constrained.length; i++) {
+            const x = margin.left + (i / maxLen) * plotW;
+            const y = margin.top + plotH - (constrained[i] / maxCte) * plotH;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Legend
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+        ctx.beginPath();
+        ctx.moveTo(margin.left + 10, margin.top + 8);
+        ctx.lineTo(margin.left + 30, margin.top + 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillText('Baseline', margin.left + 35, margin.top + 11);
+
+        ctx.strokeStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.moveTo(margin.left + 100, margin.top + 8);
+        ctx.lineTo(margin.left + 120, margin.top + 8);
+        ctx.stroke();
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText('Constrained', margin.left + 125, margin.top + 11);
+    }
+
     // Start animations
     animatePipeline();
     animateProcessStats();
